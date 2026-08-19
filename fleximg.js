@@ -20,7 +20,10 @@ fleximg_js = {
     img_folder: '/img',
     hidpi_multiplier: 1,
     remote_imagecache_url: false,
-    imagecache_folder: 'fleximg_scale'
+    imagecache_folder: 'fleximg_scale',
+    use_srcset: true,
+    use_picture: false,
+    srcset_count: 3
   },
   getOptionsObject: function(options) {
     return $.extend(fleximg_js.defaultOptions, options);
@@ -80,8 +83,8 @@ fleximg_js = {
   readjust: function() {
     $('img[data-src]').each(function(idx, item) {
       // calculate desired img width
-      var width = parseInt($(item).width(), 10);
-      width = Math.floor(width * fleximg_js.getZoomRatio() * fleximg_js.getDevicePixelRatio());
+      var css_width = parseInt($(item).width(), 10);
+      var width = Math.floor(css_width * fleximg_js.getZoomRatio() * fleximg_js.getDevicePixelRatio());
 
       if (fleximg_js.steps) width = fleximg_js.applySteps(width);
 
@@ -103,8 +106,18 @@ fleximg_js = {
       if (resize) {
 
         $(item).attr('current-size', width);
-        $(item).attr('src', fleximg_js.img_folder + '/' + fleximg_js.imagecache_folder + '/' + width + '/0' + data_src);
+        $(item).attr('src', fleximg_js.buildSrc(data_src, width));
 
+        // integrate srcset / sizes attributes
+        if (fleximg_js.use_srcset) {
+          $(item).attr('srcset', fleximg_js.buildSrcset(data_src, fleximg_js.getSrcsetWidths(width)));
+          $(item).attr('sizes', fleximg_js.buildSizes(css_width));
+        }
+
+        // integrate picture element
+        if (fleximg_js.use_picture) {
+          fleximg_js.applyPicture($(item), data_src, width);
+        }
 
       } else if (typeof $(item).attr('src') === 'undefined') {
         $(item).attr('src', data_src);
@@ -114,6 +127,44 @@ fleximg_js = {
   applySteps: function(width) {
     if (width % fleximg_js.steps) return width + fleximg_js.steps - (width % fleximg_js.steps);
     return width;
+  },
+  buildSrc: function(data_src, width) {
+    return fleximg_js.img_folder + '/' + fleximg_js.imagecache_folder + '/' + width + '/0' + data_src;
+  },
+  getSrcsetWidths: function(width) {
+    var widths = [];
+    var step = fleximg_js.steps || 0;
+    var count = fleximg_js.srcset_count || 1;
+    for (var i = 0; i < count; i++) {
+      var w = width + i * step;
+      if (widths.indexOf(w) === -1) widths.push(w);
+    }
+    if (widths.length === 0) widths.push(width);
+    return widths;
+  },
+  buildSrcset: function(data_src, widths) {
+    var parts = [];
+    for (var i = 0; i < widths.length; i++) {
+      parts.push(fleximg_js.buildSrc(data_src, widths[i]) + ' ' + widths[i] + 'w');
+    }
+    return parts.join(', ');
+  },
+  buildSizes: function(css_width) {
+    return css_width + 'px';
+  },
+  applyPicture: function($item, data_src, width) {
+    if ($item.parent('picture').length) return;
+
+    $item.wrap($('<picture></picture>'));
+
+    var widths = fleximg_js.getSrcsetWidths(width);
+    for (var i = 0; i < widths.length; i++) {
+      var w = widths[i];
+      var $source = $('<source></source>');
+      $source.attr('media', '(max-width: ' + w + 'px)');
+      $source.attr('srcset', fleximg_js.buildSrc(data_src, w) + ' ' + w + 'w');
+      $item.before($source);
+    }
   },
   getZoomRatio: function() {
     var ratio = $(document).width() / window.innerWidth;
